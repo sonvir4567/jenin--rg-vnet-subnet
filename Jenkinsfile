@@ -1,19 +1,25 @@
-pipeline DIL0
 pipeline {
     agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
 
     environment {
         ARM_CLIENT_ID       = credentials('azure-client-id')
         ARM_CLIENT_SECRET   = credentials('azure-client-secret')
         ARM_TENANT_ID       = credentials('azure-tenant-id')
         ARM_SUBSCRIPTION_ID = credentials('azure-subscription-id')
+        TF_IN_AUTOMATION    = 'true'
     }
 
     stages {
 
-        stage('Checkout GitHub') {
+        stage('Checkout') {
             steps {
-                echo 'GitHub Terraform code downloaded'
+                echo 'Source code already checked out by Jenkins'
+                bat 'dir'
             }
         }
 
@@ -25,15 +31,23 @@ pipeline {
             }
         }
 
+        stage('Azure Authentication') {
+            steps {
+                bat 'az login --service-principal --username "%ARM_CLIENT_ID%" --password "%ARM_CLIENT_SECRET%" --tenant "%ARM_TENANT_ID%" --output none'
+                bat 'az account set --subscription "%ARM_SUBSCRIPTION_ID%"'
+                bat 'az account show --query "{name:name, id:id}" --output table'
+            }
+        }
+
         stage('Terraform Format') {
             steps {
-                bat 'terraform fmt -recursive'
+                bat 'terraform fmt -check -recursive'
             }
         }
 
         stage('Terraform Init') {
             steps {
-                bat 'terraform init'
+                bat 'terraform init -input=false'
             }
         }
 
@@ -45,19 +59,19 @@ pipeline {
 
         stage('Terraform Plan') {
             steps {
-                bat 'terraform plan -out=tfplan'
+                bat 'terraform plan -input=false -out=tfplan'
             }
         }
 
-        stage('Approval') {
+        stage('Manual Approval') {
             steps {
-                input message: 'Approve Azure Infrastructure Creation?'
+                input message: 'Review Terraform Plan. Approve Azure infrastructure creation?'
             }
         }
 
         stage('Terraform Apply') {
             steps {
-                bat 'terraform apply -auto-approve tfplan'
+                bat 'terraform apply -input=false -auto-approve tfplan'
             }
         }
 
@@ -70,11 +84,15 @@ pipeline {
 
     post {
         success {
-            echo 'Azure Infrastructure Created Successfully!'
+            echo 'SUCCESS: Azure infrastructure deployment completed.'
         }
+
         failure {
-            echo 'Pipeline failed. Check Jenkins console output.'
+            echo 'FAILED: Check the stage error in Jenkins Console Output.'
+        }
+
+        always {
+            echo 'Jenkins pipeline execution finished.'
         }
     }
 }
-
